@@ -1,12 +1,21 @@
 export const DEFAULT_DANGEROUS_REGEX: RegExp[] = [
   /\brm\s+(-[a-zA-Z]*\s+)*-?r\b/i,
   /\brm\s+-rf\b/i,
+  /\brm\s+-[a-zA-Z]*r\b/i,
+  /\brm\s+--recursive\b/i,
   /\bdel\s+\/[a-z]/i,
+  /\bdel\s+(?:\/[a-zA-Z]+\s+)*["']?[a-zA-Z]:[\\/]/i,
+  /\bdel\s+(?:\/[a-zA-Z]+\s+)*\.?[\\/]/i,
+  /\b(?:rd|rmdir)\s+(?:\/[a-zA-Z]+\s+)*["']?[a-zA-Z]:[\\/]/i,
+  /\b(?:rd|rmdir)\s+[\\/]s/i,
+  /\bremove-item\s+-?recurse\b/i,
+  /\bremove-item\b/i,
+  /\bri\s+-rf\b/i,
+  /\berase\s+(?:\/[a-zA-Z]+\s+)*["']?[a-zA-Z]:[\\/]/i,
   /\bformat\b/i,
   /\bdrop\s+database\b/i,
   /\bshutdown\b/i,
   /\breboot\b/i,
-  /\bremove-item\s+-?recurse\b/i,
   /\bgit\s+push\s+--force\b/i
 ];
 

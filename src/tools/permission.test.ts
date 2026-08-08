@@ -79,6 +79,25 @@ describe('PermissionEngine', () => {
     expect(engine.isDangerous('danger_tool', {})).toBe(true);
   });
 
+  it('Windows 平台删除语法：开关关闭时拦截', () => {
+    const off = new PermissionEngine(false);
+    expect(off.check('run_command', { command: 'del C:\\temp\\a.txt' })).toBe(false);
+    expect(off.check('run_command', { command: 'del "C:\\temp"' })).toBe(false);
+    expect(off.check('run_command', { command: 'rm -fr C:\\tmp' })).toBe(false);
+    expect(off.check('run_command', { command: 'rm --recursive C:\\tmp' })).toBe(false);
+    expect(off.check('run_command', { command: 'rd /s C:\\tmp' })).toBe(false);
+    expect(off.check('run_command', { command: 'rmdir /s C:\\tmp' })).toBe(false);
+    expect(off.check('run_command', { command: 'Remove-Item -Recurse C:\\Users' })).toBe(false);
+    expect(off.check('run_command', { command: 'ri -rf C:\\Users' })).toBe(false);
+  });
+
+  it('Windows 删除语法开关打开时放行', () => {
+    const on = new PermissionEngine(true);
+    expect(on.check('run_command', { command: 'del C:\\temp\\a.txt' })).toBe(true);
+    expect(on.check('run_command', { command: 'rm -fr C:\\tmp' })).toBe(true);
+    expect(on.check('run_command', { command: 'rd /s C:\\tmp' })).toBe(true);
+  });
+
   it('DEFAULT_DANGEROUS_REGEX 覆盖三类危险清单', () => {
     const haystacks = [
       'run_command rm -rf /',
