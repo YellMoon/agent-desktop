@@ -4,6 +4,7 @@
     "module": "ESNext",
     "moduleResolution": "bundler",
     "allowSyntheticDefaultImports": true,
+    "allowJs": true,
     "types": ["node"]
   },
   "include": ["vite.config.ts", "tailwind.config.js"]
