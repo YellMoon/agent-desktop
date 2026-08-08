@@ -41,3 +41,31 @@ describe('formatDiff', () => {
     expect(out).toContain('+c');
   });
 });
+
+describe('diffLines 往返一致性', () => {
+  type pair = [string, string];
+  const normalize = (s: string) => (s === '' ? [] : s.split(/\r?\n/));
+
+  const cases: pair[] = [
+    ['a\nb\nc\n', 'a\nb\nc\n'],
+    ['a\nc\n', 'a\nb\nc\n'],
+    ['a\nb\nc\n', 'a\nc\n'],
+    ['a\nb\n', 'a\nb\n'],
+    ['a\nb\na\n', 'a\nb\na\nb\n'],
+    ['a\r\nb\r\n', 'a\r\nb\r\nc\r\n'],
+    ['a\nb', 'a\nb\nc'],
+    ['a\nb', 'a\nb\n'],
+    ['', 'x\ny\n'],
+    ['x\ny\n', ''],
+    ['', ''],
+  ];
+
+  it.each(cases)('旧内容 %j 到新内容 %j 保持往返', (oldText, newText) => {
+    const edits = diffLines(oldText, newText);
+    const oldLines = normalize(oldText);
+    const newLines = normalize(newText);
+
+    expect(edits.filter((e) => e.type !== 'add').map((e) => e.text)).toEqual(oldLines);
+    expect(edits.filter((e) => e.type !== 'remove').map((e) => e.text)).toEqual(newLines);
+  });
+});

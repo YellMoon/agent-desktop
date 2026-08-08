@@ -5,8 +5,8 @@ export interface DiffEdit {
 }
 
 export function diffLines(oldText: string, newText: string): DiffEdit[] {
-  const oldLines = oldText.split(/\r?\n/);
-  const newLines = newText.split(/\r?\n/);
+  const oldLines = oldText === '' ? [] : oldText.split(/\r?\n/);
+  const newLines = newText === '' ? [] : newText.split(/\r?\n/);
   const n = oldLines.length;
   const m = newLines.length;
   const dp: number[][] = Array.from({ length: n + 1 }, () => new Array(m + 1).fill(0));
