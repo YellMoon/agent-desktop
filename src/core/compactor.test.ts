@@ -19,6 +19,10 @@ describe('compact threshold', () => {
     expect(shouldCompact(100, 0.7, 71)).toBe(true);
     expect(shouldCompact(100, 0.7, 60)).toBe(false);
   });
+
+  it('恰好等于阈值时触发压缩', () => {
+    expect(shouldCompact(100, 0.7, 70)).toBe(true);
+  });
 });
 
 describe('compaction', () => {
@@ -27,21 +31,61 @@ describe('compaction', () => {
       { role: MessageRole.User, content: [{ type: 'text', text: 'A' }] },
       { role: MessageRole.User, content: [{ type: 'text', text: 'B' }] },
       { role: MessageRole.Assistant, content: [{ type: 'text', text: 'C' }] },
+      { role: MessageRole.User, content: [{ type: 'text', text: 'D' }] },
+      { role: MessageRole.Assistant, content: [{ type: 'text', text: 'E' }] }
+    ];
+    const out = compact(msgs, '摘要');
+    expect(out.length).toBe(5);
+    expect(out[0].content[0].type).toBe('text');
+    expect(out[0].role).toBe('system');
+    expect(out[0].content[0]).toEqual({ type: 'text', text: '【历史上下文摘要】摘要\n以下为最近消息：' });
+    expect(JSON.stringify(out)).toContain('【历史上下文摘要】');
+    expect(JSON.stringify(out[1])).toContain('B');
+    expect(JSON.stringify(out[2])).toContain('C');
+    expect(JSON.stringify(out[3])).toContain('D');
+    expect(JSON.stringify(out[4])).toContain('E');
+    expect(JSON.stringify(out)).not.toContain('A');
+  });
+
+  it('消息数不超过保留上限时不折叠', () => {
+    const msgs: AgentMessage[] = [
+      { role: MessageRole.User, content: [{ type: 'text', text: 'A' }] },
+      { role: MessageRole.User, content: [{ type: 'text', text: 'B' }] },
+      { role: MessageRole.Assistant, content: [{ type: 'text', text: 'C' }] },
       { role: MessageRole.User, content: [{ type: 'text', text: 'D' }] }
     ];
     const out = compact(msgs, '摘要');
-    expect(out.length).toBeLessThanOrEqual(5);
-    expect(out[0].content[0].type).toBe('text');
-    expect(out[0].role).toBe('system');
+    expect(out.length).toBe(4);
+    expect(JSON.stringify(out)).not.toContain('摘要');
+    expect(out.every((m) => m.role !== MessageRole.System)).toBe(true);
+    expect(out[0].role).toBe(MessageRole.User);
   });
 
   it('摘要文本包含在被压缩后的消息中', () => {
     const msgs: AgentMessage[] = [
       { role: MessageRole.User, content: [{ type: 'text', text: 'A' }] },
       { role: MessageRole.User, content: [{ type: 'text', text: 'B' }] },
-      { role: MessageRole.Assistant, content: [{ type: 'text', text: 'C' }] }
+      { role: MessageRole.Assistant, content: [{ type: 'text', text: 'C' }] },
+      { role: MessageRole.User, content: [{ type: 'text', text: 'D' }] },
+      { role: MessageRole.Assistant, content: [{ type: 'text', text: 'E' }] }
     ];
     const out = compact(msgs, '关键摘要');
+    expect(out.length).toBe(5);
+    expect(out.every((m) => m.role !== MessageRole.System)).toBe(false);
+    expect(out[0].role).toBe(MessageRole.System);
     expect(JSON.stringify(out)).toContain('关键摘要');
+  });
+});
+
+describe('image token estimation', () => {
+  it('图片块按固定常量估算而非 base64 长度', () => {
+    const longBase64 = 'x'.repeat(1_000_000);
+    const m: AgentMessage = {
+      role: MessageRole.User,
+      content: [{ type: 'image', data: longBase64, mimeType: 'image/png' }]
+    };
+    const tokens = estimateAgentMessageTokens(m);
+    expect(tokens).toBeGreaterThan(0);
+    expect(tokens).toBeLessThan(1000);
   });
 });

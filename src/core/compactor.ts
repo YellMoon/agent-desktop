@@ -7,12 +7,14 @@ export function estimateTokens(text: string): number {
   return Math.ceil(cjk * 1.2 + ascii / 4);
 }
 
+const IMAGE_TOKENS = 240;
+
 export function estimateAgentMessageTokens(m: AgentMessage): number {
   return m.content.reduce((sum, b) => {
     if (b.type === 'text') return sum + estimateTokens(b.text);
     if (b.type === 'tool_result') return sum + estimateTokens(b.content);
     if (b.type === 'tool_call') return sum + estimateTokens(JSON.stringify(b.input));
-    if (b.type === 'image') return sum + estimateTokens(b.data);
+    if (b.type === 'image') return sum + IMAGE_TOKENS;
     return sum;
   }, 0);
 }
@@ -28,14 +30,13 @@ export function shouldCompact(contextWindow: number, ratio: number, currentToken
 const KEEP_LATEST = 4;
 
 export function compact(history: AgentMessage[], summary: string): AgentMessage[] {
-  const kept = history.slice(-KEEP_LATEST);
-  if (summary.trim()) {
-    return [
-      { role: MessageRole.System, content: [{ type: 'text', text: `【历史上下文摘要】${summary}\n以下为最近消息：` }] },
-      ...kept
-    ];
+  if (history.length <= KEEP_LATEST || summary.trim() === '') {
+    return history.slice(-KEEP_LATEST);
   }
-  return kept;
+  return [
+    { role: MessageRole.System, content: [{ type: 'text', text: `【历史上下文摘要】${summary}\n以下为最近消息：` }] },
+    ...history.slice(-KEEP_LATEST)
+  ];
 }
 
 export function buildCompactionSummary(fromHistory: AgentMessage[]): string {
