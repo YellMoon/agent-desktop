@@ -4,7 +4,7 @@ import { ToolRegistry } from '../tools/registry';
 import { ProtocolType, StreamEventType } from '../protocol/types';
 import type { AgentAdapter, StreamEvent } from '../protocol/types';
 import { MessageRole } from './types';
-import type { AgentMessage } from './types';
+import type { AgentMessage, ContentBlock } from './types';
 
 function makeAdapter(events: StreamEvent[]): AgentAdapter {
   return {
@@ -43,13 +43,15 @@ describe('AgentEngine', () => {
         { type: StreamEventType.Done, usage: { inputTokens: 6, outputTokens: 2 } }
       ]
     ];
+    const seenHistories: AgentMessage[][] = [];
     let i = 0;
     const adapter = {
       protocol: ProtocolType.Anthropic,
-      stream: async function* (): AsyncGenerator<StreamEvent> {
+      stream: async function* (history: AgentMessage[]): AsyncGenerator<StreamEvent> {
+        seenHistories.push(history);
         for (const e of rounds[Math.min(i++, rounds.length - 1)]) yield e;
       }
-    } as AgentAdapter;
+    } as unknown as AgentAdapter;
     const registry = new ToolRegistry();
     registry.register({
       name: 'echo',
@@ -63,8 +65,18 @@ describe('AgentEngine', () => {
     const result = await engine.run([user('go')]);
     expect(result.ok).toBe(true);
     // 应该包含 tool_result 消息和最终文本
-    const texts = result.messages.flatMap((m) => m.content).filter((b) => b.type === 'text').map((b) => (b as any).text);
+    const texts = result.messages
+      .flatMap((m) => m.content)
+      .filter((b): b is Extract<ContentBlock, { type: 'text' }> => b.type === 'text')
+      .map((b) => b.text);
     expect(texts.join('')).toContain('最终答案');
+    // 第二轮传给 adapter 的 history 必须包含第一轮产生的 tool_result 块
+    const round2 = seenHistories[1];
+    expect(round2).toBeDefined();
+    const toolResults = (round2 ?? [])
+      .flatMap((m) => m.content)
+      .filter((b): b is Extract<ContentBlock, { type: 'tool_result' }> => b.type === 'tool_result');
+    expect(toolResults.some((b) => b.callId === 'c1')).toBe(true);
   });
 
   it('工具报错时将错误文本回填给模型', async () => {

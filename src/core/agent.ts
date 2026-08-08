@@ -20,6 +20,7 @@ export interface AgentRunResult {
   ok: boolean;
   messages: AgentMessage[];
   error?: string;
+  stoppedAtLimit?: boolean;
 }
 
 export class AgentEngine {
@@ -59,6 +60,7 @@ export class AgentEngine {
             assistantText += ev.delta;
             callbacks.onText?.(ev.delta);
           } else if (ev.type === StreamEventType.ToolCall) {
+            if (!ev.name || !ev.callId) continue;
             toolCalls.push({ name: ev.name, input: ev.input, callId: ev.callId });
           } else if (ev.type === StreamEventType.Error) {
             errorMsg = ev.message;
@@ -103,7 +105,7 @@ export class AgentEngine {
       }
     }
 
-    return { ok: true, messages: history };
+    return { ok: true, messages: history, stoppedAtLimit: true };
   }
 }
 
