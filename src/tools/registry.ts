@@ -1,4 +1,4 @@
-import { AgentTool } from './types';
+import { AgentTool, ToolSchema } from './types';
 
 export class ToolRegistry {
   private tools = new Map<string, AgentTool>();
@@ -18,7 +18,7 @@ export class ToolRegistry {
     return Array.from(this.tools.values());
   }
 
-  schemas(): Array<{ name: string; description: string; parameters: unknown }> {
+  schemas(): ToolSchema[] {
     return this.list().map((t) => ({ name: t.name, description: t.description, parameters: t.parameters }));
   }
 }
