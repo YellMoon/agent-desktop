@@ -6,6 +6,7 @@ export interface AnthropicAdapterConfig {
   apiKey: string;
   baseUrl?: string;
   model?: string;
+  maxTokens?: number;
 }
 
 export class AnthropicAgentAdapter implements AgentAdapter {
@@ -20,17 +21,19 @@ export class AnthropicAgentAdapter implements AgentAdapter {
   async *stream(history: AgentMessage[], tools: ToolSchema[]): AsyncIterable<StreamEvent> {
     const system = history
       .filter((m) => m.role === MessageRole.System)
-      .map((m) => (m.content[0]?.type === 'text' ? m.content[0].text : ''))
+      .flatMap((m) => m.content)
+      .filter((b): b is Extract<ContentBlock, { type: 'text' }> => b.type === 'text')
+      .map((b) => b.text)
       .join('\n');
     const body = {
       model: this.config.model ?? 'claude-3-5-sonnet',
       system: system || undefined,
-      messages: history.filter((m) => m.role !== MessageRole.System).map(toAnthropicMessage),
+      messages: toAnthropicMessages(history),
       tools: tools.length
         ? tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.parameters }))
         : undefined,
       stream: true,
-      max_tokens: 8192
+      max_tokens: this.config.maxTokens ?? 8192
     };
     const res = await fetch(`${this.baseUrl}/messages`, {
       method: 'POST',
@@ -49,6 +52,7 @@ export class AnthropicAgentAdapter implements AgentAdapter {
     if (!res.body) throw new Error('Anthropic response body missing');
 
     const toolBlocks = new Map<number, { id: string; name: string; args: string }>();
+    let usage = { inputTokens: 0, outputTokens: 0 };
 
     const reader = res.body.getReader();
     const decoder = new TextDecoder();
@@ -62,8 +66,9 @@ export class AnthropicAgentAdapter implements AgentAdapter {
       for (const frame of frames) {
         let data = '';
         for (const line of frame.split('\n')) {
-          if (line.startsWith('data:')) {
-            data = line.slice(5).trim();
+          const trimmed = line.trim();
+          if (trimmed.startsWith('data:')) {
+            data = trimmed.slice(5).trim();
             break;
           }
         }
@@ -95,6 +100,22 @@ export class AnthropicAgentAdapter implements AgentAdapter {
             const blk = toolBlocks.get(typeof record.index === 'number' ? record.index : 0);
             if (blk && delta.partial_json) blk.args += delta.partial_json;
           }
+        } else if (record.type === 'message_start') {
+          const msg = record.message as { usage?: { input_tokens?: unknown } } | undefined;
+          if (typeof msg?.usage?.input_tokens === 'number') {
+            usage = { ...usage, inputTokens: msg.usage.input_tokens };
+          }
+        } else if (record.type === 'message_delta') {
+          const urg = (evt as { usage?: { input_tokens?: unknown; output_tokens?: unknown } }).usage;
+          if (typeof urg?.input_tokens === 'number') usage = { ...usage, inputTokens: urg.input_tokens };
+          if (typeof urg?.output_tokens === 'number') usage = { ...usage, outputTokens: urg.output_tokens };
+        } else if (record.type === 'error') {
+          const err = record.error as { message?: unknown } | undefined;
+          yield {
+            type: StreamEventType.Error,
+            message: typeof err?.message === 'string' ? err.message : 'Anthropic stream error'
+          };
+          return;
         }
       }
     }
@@ -113,11 +134,37 @@ export class AnthropicAgentAdapter implements AgentAdapter {
       }
       yield { type: StreamEventType.ToolCall, name: blk.name, input, callId: blk.id };
     }
-    yield { type: StreamEventType.Done, usage: { inputTokens: 0, outputTokens: 0 } };
+    yield { type: StreamEventType.Done, usage };
   }
 }
 
-function toAnthropicMessage(m: AgentMessage): { role: string; content: unknown[] } {
+interface AnthropicMessageParam {
+  role: 'user' | 'assistant';
+  content: unknown[];
+}
+
+function toAnthropicMessages(messages: AgentMessage[]): AnthropicMessageParam[] {
+  const grouped: AgentMessage[] = [];
+  for (const m of messages) {
+    if (m.role === MessageRole.System) continue;
+    if (m.role === MessageRole.Tool) {
+      const last = grouped[grouped.length - 1];
+      if (last && last.role === MessageRole.Tool) {
+        last.content.push(...m.content);
+      } else {
+        grouped.push({ role: MessageRole.Tool, content: [...m.content] });
+      }
+    } else {
+      grouped.push(m);
+    }
+  }
+  if (grouped.length > 0 && grouped[0].role === MessageRole.Assistant) {
+    grouped.unshift({ role: MessageRole.User, content: [{ type: 'text', text: '(continue)' }] });
+  }
+  return grouped.map(toAnthropicMessage);
+}
+
+function toAnthropicMessage(m: AgentMessage): AnthropicMessageParam {
   switch (m.role) {
     case MessageRole.User: {
       const content: unknown[] = [];
@@ -148,8 +195,7 @@ function toAnthropicMessage(m: AgentMessage): { role: string; content: unknown[]
       const resultBlocks = m.content.filter(
         (b): b is Extract<ContentBlock, { type: 'tool_result' }> => b.type === 'tool_result'
       );
-      const content = resultBlocks.map((b) => ({ type: 'tool_result', tool_use_id: b.callId, content: b.content }));
-      return { role: 'user', content };
+      return { role: 'user', content: resultBlocks.map((b) => ({ type: 'tool_result', tool_use_id: b.callId, content: b.content })) };
     }
     case MessageRole.System: {
       const text = m.content.filter((b) => b.type === 'text').map((b) => b.text).join('');
