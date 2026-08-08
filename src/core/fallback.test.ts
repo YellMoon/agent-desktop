@@ -19,9 +19,16 @@ describe('FallbackManager', () => {
     await expect(fm.execute()).rejects.toThrow('b');
   });
 
-  it('主模型成功直接返回', async () => {
+  it('主模型成功直接返回且不调用备用', async () => {
     const a = vi.fn(async () => 'first');
-    const fm = new FallbackManager([{ run: a }]);
+    const backup = vi.fn(async () => 'backup');
+    const fm = new FallbackManager([{ run: a }, { run: backup }]);
     expect(await fm.execute()).toBe('first');
+    expect(backup).not.toHaveBeenCalled();
+  });
+
+  it('空列表抛出可用错误', async () => {
+    const fm = new FallbackManager([]);
+    await expect(fm.execute()).rejects.toThrow();
   });
 });

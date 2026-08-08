@@ -14,6 +14,6 @@ export class FallbackManager {
         lastError = err;
       }
     }
-    throw lastError;
+    throw lastError ?? new Error('无可用模型');
   }
 }
