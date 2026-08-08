@@ -48,5 +48,44 @@ describe('OpenAiAgentAdapter', () => {
     expect(events.filter((e) => e.type === StreamEventType.TextDelta).length).toBe(0);
     expect(events.some((e) => e.type === StreamEventType.Done)).toBe(true);
     vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('将按 index 聚合跨多个 chunk 的工具调用，并在流结束时发布单个 ToolCall 事件', async () => {
+    const body = streamBody([
+      `data: ${JSON.stringify({
+        id: '1',
+        choices: [
+          {
+            index: 0,
+            delta: {
+              tool_calls: [{ index: 0, id: 'call_abc', function: { name: 'read_file', arguments: '{"path":' } }]
+            }
+          }
+        ]
+      })}\n\n`,
+      `data: ${JSON.stringify({
+        id: '1',
+        choices: [
+          {
+            index: 0,
+            delta: {
+              tool_calls: [{ index: 0, function: { arguments: '"a.ts"}' } }]
+            }
+          }
+        ]
+      })}\n\n`,
+      'data: [DONE]\n\n'
+    ]);
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, status: 200, body })) as any);
+    const adapter = new OpenAiAgentAdapter({ apiKey: 'k', model: 'gpt-4o' });
+    const events: any[] = [];
+    for await (const ev of adapter.stream([createUserText('hi')], [])) events.push(ev);
+    const toolCalls = events.filter((e) => e.type === StreamEventType.ToolCall);
+    expect(toolCalls).toHaveLength(1);
+    expect(toolCalls[0]).toMatchObject({ name: 'read_file', callId: 'call_abc' });
+    expect(toolCalls[0].input).toEqual({ path: 'a.ts' });
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
   });
 });
