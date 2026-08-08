@@ -21,15 +21,28 @@ export class ConfigStore {
 
   constructor(private filePath: string) {
     if (existsSync(filePath)) {
-      this.data = { ...DEFAULTS, ...JSON.parse(readFileSync(filePath, 'utf-8')) };
+      let loaded: Partial<AppConfig> = {};
+      let corrupted = false;
+      try {
+        loaded = JSON.parse(readFileSync(filePath, 'utf-8'));
+      } catch {
+        corrupted = true;
+        console.error(`[config] ${filePath} 已损坏，重置为默认配置`);
+      }
+      this.data = { ...structuredClone(DEFAULTS), ...loaded };
+      const perms = this.data.permissions ?? {};
+      this.data.permissions = { ...perms, dangerModeEnabled: perms.dangerModeEnabled ?? false };
+      if (corrupted) {
+        this.save();
+      }
     } else {
-      this.data = { ...DEFAULTS };
+      this.data = structuredClone(DEFAULTS);
       this.save();
     }
   }
 
   get<T extends keyof AppConfig>(key: T): AppConfig[T] {
-    return this.data[key];
+    return structuredClone(this.data[key]);
   }
 
   set<T extends keyof AppConfig>(key: T, value: AppConfig[T]): void {
@@ -38,7 +51,7 @@ export class ConfigStore {
   }
 
   all(): AppConfig {
-    return this.data;
+    return structuredClone(this.data);
   }
 
   private save(): void {
