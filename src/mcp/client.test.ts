@@ -1,5 +1,25 @@
 import { describe, it, expect } from 'vitest';
-import { McpClientManager } from './client';
+import { McpClientManager, resultToToolResult } from './client';
+
+describe('resultToToolResult', () => {
+  it('成功结果提取文本内容', () => {
+    const r = resultToToolResult({
+      isError: false,
+      content: [{ type: 'text', text: 'hello from mcp' }]
+    });
+    expect(r.ok).toBe(true);
+    expect(r.content).toBe('hello from mcp');
+  });
+
+  it('错误结果标记 ok:false 并保留错误文本', () => {
+    const r = resultToToolResult({
+      isError: true,
+      content: [{ type: 'text', text: 'boom' }]
+    });
+    expect(r.ok).toBe(false);
+    expect(r.error).toBe('boom');
+  });
+});
 
 describe('McpClientManager', () => {
   it('可注册并列出已配置服务器', () => {

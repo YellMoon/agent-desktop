@@ -43,10 +43,16 @@ export class SessionStore {
 
   listSessions(): SessionMeta[] {
     if (!existsSync(this.sessionsDir)) return [];
-    return readdirSync(this.sessionsDir)
-      .filter((f) => f.endsWith('.meta.json'))
-      .map((f) => JSON.parse(readFileSync(join(this.sessionsDir, f), 'utf-8')))
-      .sort((a, b) => b.updatedAt - a.updatedAt);
+    const metas: SessionMeta[] = [];
+    for (const f of readdirSync(this.sessionsDir)) {
+      if (!f.endsWith('.meta.json')) continue;
+      try {
+        metas.push(JSON.parse(readFileSync(join(this.sessionsDir, f), 'utf-8')));
+      } catch {
+        // skip corrupted meta files so one bad file doesn't crash the whole list
+      }
+    }
+    return metas.sort((a, b) => b.updatedAt - a.updatedAt);
   }
 
   loadMessages(sessionId: string): AgentMessage[] {

@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { mkdtempSync, readdirSync, readFileSync, appendFileSync } from 'fs';
+import { mkdtempSync, readdirSync, readFileSync, appendFileSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { SessionStore } from './store';
@@ -71,6 +71,15 @@ describe('SessionStore', () => {
     const messages = store.loadMessages(id);
     expect(messages).toHaveLength(1);
     expect(messages[0].content[0]).toMatchObject({ type: 'text', text: 'good' });
+  });
+
+  it('listSessions 跳过损坏的 meta.json', () => {
+    const store = new SessionStore(dir);
+    store.createSession({ title: 'A' });
+    writeFileSync(join(dir, 'sessions', 'broken.meta.json'), '{ not json', 'utf-8');
+    const listed = store.listSessions();
+    expect(listed).toHaveLength(1);
+    expect(listed[0].title).toBe('A');
   });
 
   it('loadMessages 对不存在的会话返回空数组', () => {
