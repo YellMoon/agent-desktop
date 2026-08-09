@@ -30,12 +30,20 @@ export function shouldCompact(contextWindow: number, ratio: number, currentToken
 const KEEP_LATEST = 4;
 
 export function compact(history: AgentMessage[], summary: string): AgentMessage[] {
+  if (history.length === 0) return [];
   if (history.length <= KEEP_LATEST || summary.trim() === '') {
     return history.slice(-KEEP_LATEST);
   }
+  // Extend the fold boundary so the kept window never begins on an orphan
+  // tool_result whose matching tool_call was folded away — both protocol
+  // adapters reject that shape (tool_result must follow assistant tool_call).
+  const tail = history.slice(-KEEP_LATEST);
+  while (tail.length < history.length && tail[0].role === MessageRole.Tool) {
+    tail.unshift(history[history.length - tail.length - 1]);
+  }
   return [
     { role: MessageRole.System, content: [{ type: 'text', text: `【历史上下文摘要】${summary}\n以下为最近消息：` }] },
-    ...history.slice(-KEEP_LATEST)
+    ...tail
   ];
 }
 

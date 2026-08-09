@@ -11,6 +11,27 @@ import { browserOpenTool, browserQueryTool, browserCloseTool } from '../tools/br
 import { SessionStore } from '../sessions/store';
 import { AgentTool, PropertySchema, ToolParameterSchema } from '../tools/types';
 import { McpClientManager, McpTool } from '../mcp/client';
+import { existsSync } from 'fs';
+
+/**
+ * Tools that overwrite an existing file are "覆盖文件" — one of the three
+ * irreversible-op classes gated by the danger switch. When the target already
+ * exists they must follow dangerMode; fresh-file writes are allowed freely.
+ */
+const FILE_OVERWRITE_TOOLS = new Set(['write_file', 'edit_file']);
+
+export function buildPermissionCheck(
+  permission: PermissionEngine,
+  fileExists: (path: string) => boolean = existsSync
+): (toolName: string, input: Record<string, unknown>) => boolean {
+  return (name, input) => {
+    const target = String(input.path ?? '');
+    if (FILE_OVERWRITE_TOOLS.has(name) && target && fileExists(target)) {
+      return permission.getDangerMode();
+    }
+    return permission.check(name, input);
+  };
+}
 
 const noModelAdapter: AgentAdapter = {
   protocol: ProtocolType.OpenAI,
@@ -64,7 +85,7 @@ export function createAgentPipeline(config: AppConfig, options: { sessionsRoot?:
   const engine = new AgentEngine(adapter, registry, {
     contextWindow: active?.contextWindow,
     compactionRatio: config.compactionRatio,
-    permissionCheck: (name, input) => permission.check(name, input)
+    permissionCheck: buildPermissionCheck(permission)
   });
 
   // NOTE: SessionStore appends "sessions" itself — pass the ROOT, never a

@@ -10,6 +10,7 @@ let mainWindow: BrowserWindow | null = null;
 let pipeline: ReturnType<typeof createAgentPipeline> | null = null;
 let configStore: ConfigStore | null = null;
 let mcp: McpClientManager | null = null;
+let mcpBound = false;
 
 function setup() {
   const cfgPath = join(app.getPath('userData'), 'config.json');
@@ -38,9 +39,13 @@ function setup() {
     return pipeline.chat(text, sessionId);
   });
   ipcMain.handle('mcp:connect', async () => {
-    await mcp!.connectAll();
-    bindMcpTools(mcp!, pipeline!.registry);
-    return mcp!.listServers().map((s) => ({ name: s.name, connected: mcp!.getConnectionState(s.name) }));
+    if (!mcp) throw new Error('mcp not ready');
+    await mcp.connectAll();
+    if (!mcpBound) {
+      bindMcpTools(mcp, pipeline!.registry);
+      mcpBound = true;
+    }
+    return mcp.listServers().map((s) => ({ name: s.name, connected: mcp!.getConnectionState(s.name) }));
   });
 }
 

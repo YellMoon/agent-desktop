@@ -2,11 +2,12 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { join } from 'path';
 import { mkdtempSync } from 'fs';
 import { tmpdir } from 'os';
-import { createAgentPipeline, bindMcpTools, mcpToolToSchema } from './bootstrap';
+import { createAgentPipeline, bindMcpTools, mcpToolToSchema, buildPermissionCheck } from './bootstrap';
 import type { AppConfig } from '../config/store';
 import { ProtocolType } from '../protocol/types';
 import { ToolRegistry } from '../tools/registry';
 import { McpClientManager } from '../mcp/client';
+import { PermissionEngine } from '../tools/permission';
 
 let dir: string;
 beforeEach(() => {
@@ -21,6 +22,29 @@ function makeConfig(): AppConfig {
     theme: 'dark'
   };
 }
+
+describe('buildPermissionCheck', () => {
+  it('write_file/edit_file 覆盖已存在文件时受危险开关约束', () => {
+    const permission = new PermissionEngine(false);
+    const exists = (p: string) => p === '/exists.txt';
+    const check = buildPermissionCheck(permission, exists);
+    // 覆盖已存在文件：开关关闭 → 拦截
+    expect(check('write_file', { path: '/exists.txt', content: 'x' })).toBe(false);
+    expect(check('edit_file', { path: '/exists.txt' })).toBe(false);
+    // 新建文件：放行
+    expect(check('write_file', { path: '/new.txt', content: 'x' })).toBe(true);
+    // 开关打开 → 放行
+    permission.setDangerMode(true);
+    expect(check('write_file', { path: '/exists.txt', content: 'x' })).toBe(true);
+  });
+
+  it('run_command 等危险命令仍走原始权限检查', () => {
+    const permission = new PermissionEngine(false);
+    const check = buildPermissionCheck(permission, () => false);
+    expect(check('run_command', { command: 'rm -rf /' })).toBe(false);
+    expect(check('run_command', { command: 'npm run build' })).toBe(true);
+  });
+});
 
 describe('createAgentPipeline', () => {
   it('注册内置工具并暴露 engine/permission/session 组件', () => {

@@ -61,6 +61,25 @@ describe('compaction', () => {
     expect(out[0].role).toBe(MessageRole.User);
   });
 
+  it('折叠边界不会产生孤立 tool_result（保留其前置 tool_call）', () => {
+    const msgs: AgentMessage[] = [
+      { role: MessageRole.User, content: [{ type: 'text', text: 'A' }] },
+      {
+        role: MessageRole.Assistant,
+        content: [{ type: 'tool_call', name: 'read_file', input: { path: 'x' }, callId: 'c1' }]
+      },
+      { role: MessageRole.Tool, content: [{ type: 'tool_result', callId: 'c1', content: 'result1' }] },
+      { role: MessageRole.User, content: [{ type: 'text', text: 'B' }] },
+      { role: MessageRole.Assistant, content: [{ type: 'text', text: 'C' }] }
+    ];
+    const out = compact(msgs, '摘要');
+    // 保留窗口若从 tool_result 开始会破坏协议交替；应向上扩到包含其 tool_call
+    const tailStart = out[1];
+    expect(tailStart.role).toBe(MessageRole.Assistant);
+    expect(JSON.stringify(out[1])).toContain('tool_call');
+    expect(JSON.stringify(out[2])).toContain('tool_result');
+  });
+
   it('摘要文本包含在被压缩后的消息中', () => {
     const msgs: AgentMessage[] = [
       { role: MessageRole.User, content: [{ type: 'text', text: 'A' }] },

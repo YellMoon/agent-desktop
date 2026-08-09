@@ -87,6 +87,7 @@ export class McpClientManager {
   }
 
   private async connectServer(cfg: McpServerConfig): Promise<void> {
+    if (this.connected.get(cfg.name)) return;
     try {
       const client = new MCPClient({ name: 'agent-desktop', version: '0.1.0' });
       const transport: StdioClientTransport = new MCPStdioClientTransport({
