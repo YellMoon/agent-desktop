@@ -14,6 +14,7 @@ export interface AgentEngineOptions {
   maxIterations?: number;
   contextWindow?: number;
   compactionRatio?: number;
+  permissionCheck?: (toolName: string, input: Record<string, unknown>) => boolean;
 }
 
 export interface AgentRunResult {
@@ -91,6 +92,11 @@ export class AgentEngine {
         callbacks.onToolCall?.(tc.name);
         if (!tool) {
           history.push(createToolResultMessage(tc.callId, `未知工具: ${tc.name}`));
+          callbacks.onToolResult?.(tc.name, false);
+          continue;
+        }
+        if (this.options.permissionCheck && !this.options.permissionCheck(tc.name, tc.input)) {
+          history.push(createToolResultMessage(tc.callId, '操作已被权限控制阻止（危险操作模式未开启）'));
           callbacks.onToolResult?.(tc.name, false);
           continue;
         }

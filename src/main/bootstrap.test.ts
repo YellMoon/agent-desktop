@@ -1,0 +1,117 @@
+import { describe, it, expect, beforeEach } from 'vitest';
+import { join } from 'path';
+import { mkdtempSync } from 'fs';
+import { tmpdir } from 'os';
+import { createAgentPipeline, bindMcpTools, mcpToolToSchema } from './bootstrap';
+import type { AppConfig } from '../config/store';
+import { ProtocolType } from '../protocol/types';
+import { ToolRegistry } from '../tools/registry';
+import { McpClientManager } from '../mcp/client';
+
+let dir: string;
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), 'pipeline-'));
+});
+
+function makeConfig(): AppConfig {
+  return {
+    models: [],
+    permissions: { dangerModeEnabled: false },
+    compactionRatio: 0.7,
+    theme: 'dark'
+  };
+}
+
+describe('createAgentPipeline', () => {
+  it('注册内置工具并暴露 engine/permission/session 组件', () => {
+    const config = makeConfig();
+    config.models = [
+      {
+        id: 'deepseek-chat',
+        label: 'DeepSeek',
+        provider: 'deepseek',
+        protocol: ProtocolType.OpenAI,
+        baseUrl: 'https://api.deepseek.com',
+        model: 'deepseek-chat',
+        contextWindow: 64000,
+        backupModelIds: [],
+        enabled: true
+      }
+    ];
+    const pipe = createAgentPipeline(config, { sessionsRoot: dir });
+    expect(pipe.engine).toBeTruthy();
+    expect(pipe.permission).toBeTruthy();
+    expect(pipe.sessionStore).toBeTruthy();
+    expect(pipe.getModelConfigs()).toHaveLength(1);
+    expect(pipe.getActiveModelId()).toBe('deepseek-chat');
+    expect(pipe.registry.get('read_file')).toBeTruthy();
+    expect(pipe.registry.get('write_file')).toBeTruthy();
+    expect(pipe.registry.get('list_files')).toBeTruthy();
+    expect(pipe.registry.get('edit_file')).toBeTruthy();
+    expect(pipe.registry.get('run_command')).toBeTruthy();
+    expect(pipe.registry.get('browser_open')).toBeTruthy();
+    expect(pipe.registry.get('browser_query')).toBeTruthy();
+    expect(pipe.registry.get('browser_close')).toBeTruthy();
+  });
+
+  it('无模型时 chat 返回未配置错误且会话与用户消息已持久化', async () => {
+    const pipe = createAgentPipeline(makeConfig(), { sessionsRoot: dir });
+    const res = await pipe.chat('hi');
+    expect(res.ok).toBe(false);
+    expect(res.error).toContain('未配置');
+    expect(pipe.sessionStore.listSessions().length).toBeGreaterThanOrEqual(1);
+    const messages = pipe.sessionStore.loadMessages(res.sessionId);
+    expect(messages.length).toBeGreaterThan(0);
+    expect(messages[0].content.some((b) => b.type === 'text' && b.text === 'hi')).toBe(true);
+  });
+
+  it('permission 接线：dangerMode 关闭拦截危险命令、打开放行', () => {
+    const pipe = createAgentPipeline(makeConfig(), { sessionsRoot: dir });
+    expect(pipe.permission.check('run_command', { command: 'rm -rf /' })).toBe(false);
+    pipe.permission.setDangerMode(true);
+    expect(pipe.permission.check('run_command', { command: 'rm -rf /' })).toBe(true);
+    expect(pipe.permission.check('run_command', { command: 'npm run build' })).toBe(true);
+  });
+});
+
+describe('bindMcpTools / mcpToolToSchema', () => {
+  it('未连接的服务器：无任何命名空间工具被注册', () => {
+    const mcp = new McpClientManager();
+    mcp.addServer({ name: 'echo', command: 'node', args: ['-e', '0'], transport: 'stdio' });
+    const registry = new ToolRegistry();
+    bindMcpTools(mcp, registry);
+    expect(registry.list()).toHaveLength(0);
+  });
+
+  it('mcpToolToSchema 把 JSON Schema 映射成 ToolParameterSchema', () => {
+    const schema = mcpToolToSchema({
+      name: 'add',
+      description: 'add two numbers',
+      inputSchema: {
+        type: 'object',
+        required: ['a'],
+        properties: {
+          a: { type: 'integer' },
+          b: { type: 'number' },
+          flag: { type: 'boolean' },
+          note: { type: 'string' },
+          nested: { type: 'object' }
+        }
+      }
+    });
+    expect(schema.type).toBe('object');
+    expect(schema.properties.a.type).toBe('number');
+    expect(schema.properties.b.type).toBe('number');
+    expect(schema.properties.flag.type).toBe('boolean');
+    expect(schema.properties.note.type).toBe('string');
+    expect(schema.properties.nested.type).toBe('object');
+    expect(schema.required).toEqual(['a']);
+  });
+
+  it('inputSchema 缺失时降级为空 properties 的对象 schema', () => {
+    const schema = mcpToolToSchema({ name: 'plain', description: 'p' });
+    expect(schema.type).toBe('object');
+    expect(schema.properties).toEqual({});
+    expect(schema.required).toEqual([]);
+  });
+});

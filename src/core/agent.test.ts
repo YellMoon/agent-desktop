@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { AgentEngine } from './agent';
 import { ToolRegistry } from '../tools/registry';
 import { ProtocolType, StreamEventType } from '../protocol/types';
@@ -101,5 +101,41 @@ describe('AgentEngine', () => {
     if (first) {
       expect((first as any).content).toContain('磁盘错误');
     }
+  });
+
+  it('permissionCheck 拒绝时阻止工具执行并回填权限提示', async () => {
+    const rounds: StreamEvent[][] = [
+      [
+        { type: StreamEventType.ToolCall, name: 'echo', input: { text: 'ping' }, callId: 'c1' },
+        { type: StreamEventType.Done, usage: { inputTokens: 5, outputTokens: 2 } }
+      ],
+      [
+        { type: StreamEventType.TextDelta, delta: '完成' },
+        { type: StreamEventType.Done, usage: { inputTokens: 6, outputTokens: 2 } }
+      ]
+    ];
+    let i = 0;
+    const adapter = {
+      protocol: ProtocolType.Anthropic,
+      stream: async function* (): AsyncGenerator<StreamEvent> {
+        for (const e of rounds[Math.min(i++, rounds.length - 1)]) yield e;
+      }
+    } as unknown as AgentAdapter;
+    const registry = new ToolRegistry();
+    const run = vi.fn(async () => ({ ok: true, output: 'ran' }));
+    registry.register({
+      name: 'echo',
+      description: 'e',
+      parameters: { type: 'object', properties: {} },
+      run
+    });
+    const onToolResult = vi.fn();
+    const engine = new AgentEngine(adapter, registry, { permissionCheck: () => false });
+    const result = await engine.run([user('hi')], { onToolResult });
+    expect(run).not.toHaveBeenCalled();
+    expect(onToolResult).toHaveBeenCalledWith('echo', false);
+    const toolResults = result.messages.flatMap((m) => m.content).filter((b) => b.type === 'tool_result');
+    expect(toolResults).toHaveLength(1);
+    expect((toolResults[0] as any).content).toContain('权限控制');
   });
 });
