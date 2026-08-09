@@ -98,6 +98,27 @@ describe('PermissionEngine', () => {
     expect(on.check('run_command', { command: 'rd /s C:\\tmp' })).toBe(true);
   });
 
+    it('被拦截的危险操作记入审计日志', () => {
+    const engine = new PermissionEngine(false);
+    expect(engine.check('run_command', { command: 'rm -rf /' })).toBe(false);
+    const log = engine.getAuditLog();
+    expect(log).toHaveLength(1);
+    expect(log[0].toolName).toBe('run_command');
+    expect(log[0].input).toEqual({ command: 'rm -rf /' });
+  });
+
+  it('开关打开时放行的操作不记入审计日志', () => {
+    const engine = new PermissionEngine(true);
+    engine.check('run_command', { command: 'rm -rf /' });
+    expect(engine.getAuditLog()).toHaveLength(0);
+  });
+
+  it('常规操作不记入审计日志', () => {
+    const engine = new PermissionEngine(false);
+    engine.check('run_command', { command: 'npm run build' });
+    expect(engine.getAuditLog()).toHaveLength(0);
+  });
+
   it('DEFAULT_DANGEROUS_REGEX 覆盖三类危险清单', () => {
     const haystacks = [
       'run_command rm -rf /',

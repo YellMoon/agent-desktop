@@ -29,6 +29,7 @@ function setup() {
     pipeline!.permission.setDangerMode(enabled);
     return pipeline!.permission.getDangerMode();
   });
+  ipcMain.handle('permission:audit', () => pipeline!.permission.getAuditLog());
   ipcMain.handle('models:list', () => pipeline!.getModelConfigs());
   ipcMain.handle('sessions:list', () => pipeline!.sessionStore.listSessions());
   ipcMain.handle('sessions:create', (_e, title?: string) => pipeline!.sessionStore.createSession({ title }));

@@ -19,7 +19,17 @@ export const DEFAULT_DANGEROUS_REGEX: RegExp[] = [
   /\bgit\s+push\s+--force\b/i
 ];
 
+export interface BlockedAction {
+  toolName: string;
+  input: Record<string, unknown>;
+  at: number;
+}
+
+const MAX_AUDIT_LOG = 50;
+
 export class PermissionEngine {
+  private audit: BlockedAction[] = [];
+
   constructor(
     private dangerMode: boolean,
     private extraDangerousTools: string[] = [],
@@ -36,9 +46,23 @@ export class PermissionEngine {
 
   check(toolName: string, input: Record<string, unknown>): boolean {
     if (this.isDangerousTool(toolName, input)) {
+      if (!this.dangerMode) {
+        this.recordBlocked(toolName, input);
+      }
       return this.dangerMode;
     }
     return true;
+  }
+
+  getAuditLog(): BlockedAction[] {
+    return this.audit.slice();
+  }
+
+  private recordBlocked(toolName: string, input: Record<string, unknown>): void {
+    this.audit.push({ toolName, input, at: Date.now() });
+    if (this.audit.length > MAX_AUDIT_LOG) {
+      this.audit = this.audit.slice(this.audit.length - MAX_AUDIT_LOG);
+    }
   }
 
   isDangerous(toolName: string, input: Record<string, unknown>): boolean {
