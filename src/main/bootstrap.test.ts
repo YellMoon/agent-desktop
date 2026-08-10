@@ -20,7 +20,8 @@ function makeConfig(): AppConfig {
     models: [],
     permissions: { dangerModeEnabled: false },
     compactionRatio: 0.7,
-    theme: 'dark'
+    theme: 'dark',
+    gateway: { enabled: false, serverUrl: '', deviceId: '', secret: '' }
   };
 }
 

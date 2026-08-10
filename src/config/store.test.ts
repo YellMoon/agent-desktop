@@ -42,3 +42,35 @@ describe('ConfigStore', () => {
     expect(store.get('theme')).toBe('dark');
   });
 });
+
+describe('ConfigStore gateway field', () => {
+  function writeConfig(content: unknown): string {
+    const file = join(tmpdir(), `cfg-${Date.now()}-${Math.random().toString(36).slice(2)}.json`);
+    writeFileSync(file, JSON.stringify(content), 'utf-8');
+    return file;
+  }
+
+  it('缺省（旧配置无 gateway）时填充默认值', () => {
+    const file = writeConfig({
+      models: [],
+      permissions: { dangerModeEnabled: false },
+      compactionRatio: 0.7,
+      theme: 'dark'
+    });
+    const store = new ConfigStore(file);
+    expect(store.all().gateway).toEqual({ enabled: false, serverUrl: '', deviceId: '', secret: '' });
+  });
+
+  it('已有 gateway 配置原样保留', () => {
+    const file = writeConfig({
+      models: [],
+      permissions: { dangerModeEnabled: false },
+      compactionRatio: 0.7,
+      theme: 'dark',
+      gateway: { enabled: true, serverUrl: 'wss://gw.example.com', deviceId: 'd1', secret: 's1' }
+    });
+    const store = new ConfigStore(file);
+    expect(store.all().gateway.enabled).toBe(true);
+    expect(store.all().gateway.secret).toBe('s1');
+  });
+});

@@ -2,18 +2,27 @@ import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'fs';
 import { dirname } from 'path';
 import { ModelConfig } from '../protocol/types';
 
+export interface GatewayConfig {
+  enabled: boolean;
+  serverUrl: string;
+  deviceId: string;
+  secret: string;
+}
+
 export interface AppConfig {
   models: ModelConfig[];
   permissions: { dangerModeEnabled: boolean };
   compactionRatio: number;
   theme: 'light' | 'dark';
+  gateway: GatewayConfig;
 }
 
 const DEFAULTS: AppConfig = {
   models: [],
   permissions: { dangerModeEnabled: false },
   compactionRatio: 0.7,
-  theme: 'dark'
+  theme: 'dark',
+  gateway: { enabled: false, serverUrl: '', deviceId: '', secret: '' }
 };
 
 export class ConfigStore {
@@ -32,6 +41,8 @@ export class ConfigStore {
       this.data = { ...structuredClone(DEFAULTS), ...loaded };
       const perms = this.data.permissions ?? {};
       this.data.permissions = { ...perms, dangerModeEnabled: perms.dangerModeEnabled ?? false };
+      const gw = (this.data.gateway ?? {}) as Partial<GatewayConfig>;
+      this.data.gateway = { enabled: false, serverUrl: '', deviceId: '', secret: '', ...gw };
       if (corrupted) {
         this.save();
       }

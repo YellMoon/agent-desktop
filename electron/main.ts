@@ -5,12 +5,16 @@ import { createAgentPipeline, bindMcpTools } from '../src/main/bootstrap';
 import { ConfigStore } from '../src/config/store';
 import type { AppConfig } from '../src/config/store';
 import { McpClientManager } from '../src/mcp/client';
+import { EventBus } from '../src/main/bus';
+import { GatewayClient } from '../src/gateway/client';
 
 let mainWindow: BrowserWindow | null = null;
 let pipeline: ReturnType<typeof createAgentPipeline> | null = null;
 let configStore: ConfigStore | null = null;
 let mcp: McpClientManager | null = null;
 let mcpBound = false;
+let bus: EventBus | null = null;
+let gateway: GatewayClient | null = null;
 
 function setup() {
   const cfgPath = join(app.getPath('userData'), 'config.json');
@@ -18,6 +22,9 @@ function setup() {
   const cfg = configStore.all();
   // SessionStore appends "sessions" internally — pass userData ROOT, not a pre-appended subdir.
   pipeline = createAgentPipeline(cfg, { sessionsRoot: app.getPath('userData') });
+
+  bus = new EventBus();
+  bus.subscribe('ui', (e) => mainWindow?.webContents.send('agent:event', e));
 
   mcp = new McpClientManager();
 
@@ -36,7 +43,7 @@ function setup() {
   ipcMain.handle('sessions:create', (_e, title?: string) => pipeline!.sessionStore.createSession({ title }));
   ipcMain.handle('chat:send', async (_e, text: string, sessionId?: string) => {
     if (!pipeline) throw new Error('pipeline not ready');
-    return pipeline.chat(text, sessionId);
+    return pipeline.chat(text, sessionId, (ev) => bus!.publish({ ...ev, requestId: 'local' }));
   });
   ipcMain.handle('mcp:connect', async () => {
     if (!mcp) throw new Error('mcp not ready');
@@ -47,6 +54,41 @@ function setup() {
     }
     return mcp.listServers().map((s) => ({ name: s.name, connected: mcp!.getConnectionState(s.name) }));
   });
+
+  ipcMain.handle('gateway:connect', async () => {
+    if (!pipeline || !bus) throw new Error('not ready');
+    const gw = configStore!.get('gateway');
+    if (!gw.enabled || !gw.serverUrl || !gw.deviceId || !gw.secret) {
+      return { ok: false, error: 'gateway 未配置' };
+    }
+    gateway?.disconnect();
+    gateway = new GatewayClient({
+      getDialToken: async () => {
+        const res = await fetch(`${httpify(gw.serverUrl)}/api/device/dial`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ deviceId: gw.deviceId, secret: gw.secret })
+        });
+        const js = (await res.json()) as { dialToken?: string };
+        return js.dialToken ?? '';
+      }
+    });
+    gateway.onStatusChange((status) => bus!.publish({ event: 'status', requestId: '', data: { state: status } }));
+    await gateway.connect(gw.serverUrl, gw.deviceId);
+    return { ok: true, status: gateway.getStatus() };
+  });
+
+  ipcMain.handle('gateway:status', () => gateway?.getStatus() ?? 'offline');
+
+  ipcMain.handle('gateway:disconnect', () => {
+    gateway?.disconnect();
+    gateway = null;
+    return true;
+  });
+}
+
+function httpify(wsUrl: string): string {
+  return wsUrl.replace(/^wss:/, 'https:').replace(/^ws:/, 'http:');
 }
 
 function createWindow() {
@@ -81,5 +123,6 @@ app.on('activate', () => {
 });
 
 app.on('before-quit', async () => {
+  gateway?.disconnect();
   if (mcp) await mcp.disconnectAll();
 });
