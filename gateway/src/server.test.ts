@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { gatewayVersion } from './server';
+import { gatewayVersion } from './server.js';
 
 describe('gateway scaffold', () => {
   it('暴露版本号', () => {
