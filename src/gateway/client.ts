@@ -48,6 +48,7 @@ export class GatewayClient {
     await new Promise<void>((resolve, reject) => {
       socket.on('open', () => {
         this.backoff = 0;
+        this.lastPong = Date.now();
         this.startHeartbeat();
         this.setStatus('online');
         this.connectHandlers.forEach((h) => h());
