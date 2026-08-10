@@ -24,6 +24,7 @@ export class GatewayClient {
   private lastPong = Date.now();
   private readonly statusHandlers = new Set<(s: GatewayClientStatus) => void>();
   private readonly messageHandlers = new Set<(f: GatewayFrame) => void>();
+  private readonly connectHandlers = new Set<() => void>();
 
   constructor(options: GatewayClientOptions = {}) {
     this.options = options;
@@ -49,6 +50,7 @@ export class GatewayClient {
         this.backoff = 0;
         this.startHeartbeat();
         this.setStatus('online');
+        this.connectHandlers.forEach((h) => h());
         resolve();
       });
       socket.on('message', (data) => this.onSocketMessage(data));
@@ -137,6 +139,13 @@ export class GatewayClient {
     this.messageHandlers.add(handler);
     return () => {
       this.messageHandlers.delete(handler);
+    };
+  }
+
+  onConnect(handler: () => void): () => void {
+    this.connectHandlers.add(handler);
+    return () => {
+      this.connectHandlers.delete(handler);
     };
   }
 

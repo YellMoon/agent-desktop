@@ -121,4 +121,17 @@ describe('GatewayClient', () => {
     s.close();
     connections.forEach((ws) => ws.terminate());
   });
+
+  it('onConnect 在连接建立后触发', async () => {
+    const { server: s, port, connections } = await startServer();
+    const client = new GatewayClient();
+    const connects: number[] = [];
+    client.onConnect(() => connects.push(1));
+    await client.connect(`ws://localhost:${port}`, 'dev-6');
+    await sleep(50);
+    expect(connects.length).toBeGreaterThanOrEqual(1);
+    client.disconnect();
+    s.close();
+    connections.forEach((ws) => ws.terminate());
+  });
 });
