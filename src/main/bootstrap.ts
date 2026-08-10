@@ -47,6 +47,17 @@ export interface ChatResult {
   sessionId: string;
 }
 
+export interface PipelineEvent {
+  event: 'message' | 'tool' | 'status' | 'done' | 'error';
+  requestId: string;
+  data: unknown;
+}
+
+export interface PipelineOptions {
+  sessionsRoot?: string;
+  adapter?: AgentAdapter;
+}
+
 export interface AgentPipeline {
   engine: AgentEngine;
   permission: PermissionEngine;
@@ -54,10 +65,10 @@ export interface AgentPipeline {
   sessionStore: SessionStore;
   getModelConfigs: () => ModelConfig[];
   getActiveModelId: () => string;
-  chat: (text: string, sessionId?: string) => Promise<ChatResult>;
+  chat: (text: string, sessionId?: string, onEvent?: (e: PipelineEvent) => void) => Promise<ChatResult>;
 }
 
-export function createAgentPipeline(config: AppConfig, options: { sessionsRoot?: string } = {}): AgentPipeline {
+export function createAgentPipeline(config: AppConfig, options: PipelineOptions = {}): AgentPipeline {
   const registry = new ToolRegistry();
   for (const factory of [
     readFileTool,
@@ -76,11 +87,13 @@ export function createAgentPipeline(config: AppConfig, options: { sessionsRoot?:
 
   const modelConfigs = config.models ?? [];
   const active = modelConfigs.find((m) => m.enabled);
-  const adapter: AgentAdapter = active
-    ? active.protocol === ProtocolType.Anthropic
-      ? new AnthropicAgentAdapter({ apiKey: active.apiKey ?? '', baseUrl: active.baseUrl, model: active.model })
-      : new OpenAiAgentAdapter({ apiKey: active.apiKey ?? '', baseUrl: active.baseUrl, model: active.model })
-    : noModelAdapter;
+  const adapter: AgentAdapter =
+    options.adapter ??
+    (active
+      ? active.protocol === ProtocolType.Anthropic
+        ? new AnthropicAgentAdapter({ apiKey: active.apiKey ?? '', baseUrl: active.baseUrl, model: active.model })
+        : new OpenAiAgentAdapter({ apiKey: active.apiKey ?? '', baseUrl: active.baseUrl, model: active.model })
+      : noModelAdapter);
 
   const engine = new AgentEngine(adapter, registry, {
     contextWindow: active?.contextWindow,
@@ -92,7 +105,11 @@ export function createAgentPipeline(config: AppConfig, options: { sessionsRoot?:
   // pre-appended "…/sessions" path (callers of createAgentPipeline must keep this).
   const sessionStore = new SessionStore(options.sessionsRoot ?? process.cwd());
 
-  async function chat(text: string, sessionId?: string): Promise<ChatResult> {
+  async function chat(
+    text: string,
+    sessionId?: string,
+    onEvent?: (e: PipelineEvent) => void
+  ): Promise<ChatResult> {
     const id = sessionId ?? sessionStore.createSession({ title: text.slice(0, 30) });
     const history = sessionStore.loadMessages(id);
     const userMsg: AgentMessage = { role: MessageRole.User, content: [createTextContent(text)] };
@@ -105,7 +122,16 @@ export function createAgentPipeline(config: AppConfig, options: { sessionsRoot?:
     const persisted = new Set<string>();
     for (const m of history) persisted.add(JSON.stringify(m));
 
-    const res = await engine.run(history);
+    const emit = (event: PipelineEvent['event'], data: unknown) =>
+      onEvent?.({ event, requestId: 'local', data });
+
+    const res = await engine.run(history, {
+      onText: (delta) => emit('message', { delta }),
+      onToolCall: (name) => emit('tool', { name }),
+      onToolResult: (name, ok) => emit('tool', { name, ok })
+    });
+    emit('done', { ok: res.ok, error: res.error, stoppedAtLimit: res.stoppedAtLimit });
+
     for (const m of res.messages) {
       const sig = JSON.stringify(m);
       if (persisted.has(sig)) continue;

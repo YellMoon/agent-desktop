@@ -4,7 +4,8 @@ import { mkdtempSync } from 'fs';
 import { tmpdir } from 'os';
 import { createAgentPipeline, bindMcpTools, mcpToolToSchema, buildPermissionCheck } from './bootstrap';
 import type { AppConfig } from '../config/store';
-import { ProtocolType } from '../protocol/types';
+import { ProtocolType, StreamEventType } from '../protocol/types';
+import type { AgentAdapter } from '../protocol/types';
 import { ToolRegistry } from '../tools/registry';
 import { McpClientManager } from '../mcp/client';
 import { PermissionEngine } from '../tools/permission';
@@ -137,5 +138,41 @@ describe('bindMcpTools / mcpToolToSchema', () => {
     expect(schema.type).toBe('object');
     expect(schema.properties).toEqual({});
     expect(schema.required).toEqual([]);
+  });
+});
+
+describe('AgentPipeline.chat 事件回调', () => {
+  it('无模型时收取 done 事件', async () => {
+    const pipe = createAgentPipeline(makeConfig(), { sessionsRoot: dir });
+    const events: Array<{ event: string; requestId: string; data: unknown }> = [];
+    const res = await pipe.chat('hello', undefined, (e) => events.push(e));
+    expect(res.ok).toBe(false);
+    const done = events.find((e) => e.event === 'done');
+    expect(done).toBeTruthy();
+    expect(done!.data).toMatchObject({ ok: false });
+  });
+
+  it('message 事件在运行中被回调', async () => {
+    const adapter: AgentAdapter = {
+      protocol: ProtocolType.OpenAI,
+      async *stream() {
+        yield { type: StreamEventType.TextDelta, delta: '你好' };
+        yield { type: StreamEventType.Done, usage: { inputTokens: 1, outputTokens: 1 } };
+      }
+    };
+    const config = makeConfig();
+    config.models = [
+      {
+        id: 'm', label: 'M', provider: 'x', protocol: ProtocolType.OpenAI,
+        baseUrl: 'http://localhost', model: 'm', contextWindow: 1000,
+        backupModelIds: [], enabled: true
+      }
+    ];
+    const pipe = createAgentPipeline(config, { sessionsRoot: dir, adapter });
+    const events: Array<{ event: string; data: unknown }> = [];
+    await pipe.chat('start', undefined, (e) => events.push(e));
+    const message = events.find((e) => e.event === 'message');
+    expect(message).toBeTruthy();
+    expect(message!.data).toMatchObject({ delta: '你好' });
   });
 });
