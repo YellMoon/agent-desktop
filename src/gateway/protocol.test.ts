@@ -75,3 +75,23 @@ describe('parseChatSend / parseChatInvoke / parseDeviceStatus', () => {
     expect(parseDeviceStatus({ type: 'device.status', payload: { state: 'up' } }).ok).toBe(false);
   });
 });
+
+describe('review fixes', () => {
+  it('chat.event 缺少 data 被拒绝', () => {
+    const r = parseChatEvent({ type: 'chat.event', payload: { requestId: 'r', event: 'message' } });
+    expect(r.ok).toBe(false);
+  });
+
+  it('可选字段类型错误时被丢弃而非拒绝', () => {
+    const send = parseChatSend({ type: 'chat.send', payload: { deviceId: 'a', text: 'b', sessionId: 42 } });
+    expect(send.ok).toBe(true);
+    if (!send.ok) return;
+    expect(send.value.sessionId).toBeUndefined();
+
+    const status = parseDeviceStatus({ type: 'device.status', payload: { state: 'online', modelId: 42, dangerMode: 'x' } });
+    expect(status.ok).toBe(true);
+    if (!status.ok) return;
+    expect(status.value.modelId).toBeUndefined();
+    expect(status.value.dangerMode).toBeUndefined();
+  });
+});

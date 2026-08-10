@@ -59,9 +59,6 @@ export function parseChatSend(raw: unknown): ParseResult<ChatSendPayload> {
     return { ok: false, error: 'chat.send requires deviceId and text' };
   }
   const sessionId = optionalString(payload.sessionId);
-  if (payload.sessionId !== undefined && sessionId === undefined) {
-    return { ok: false, error: 'chat.send sessionId must be a string' };
-  }
   return {
     ok: true,
     value: { deviceId: payload.deviceId, ...(sessionId !== undefined ? { sessionId } : {}), text: payload.text }
@@ -77,9 +74,6 @@ export function parseChatInvoke(raw: unknown): ParseResult<ChatInvokePayload> {
     return { ok: false, error: 'chat.invoke requires requestId and text' };
   }
   const sessionId = optionalString(payload.sessionId);
-  if (payload.sessionId !== undefined && sessionId === undefined) {
-    return { ok: false, error: 'chat.invoke sessionId must be a string' };
-  }
   return {
     ok: true,
     value: { requestId: payload.requestId, ...(sessionId !== undefined ? { sessionId } : {}), text: payload.text }
@@ -96,6 +90,9 @@ export function parseChatEvent(raw: unknown): ParseResult<ChatEventPayload> {
   }
   if (!EVENT_KINDS.includes(payload.event as ChatEventKind)) {
     return { ok: false, error: `chat.event unknown kind: ${payload.event}` };
+  }
+  if (!('data' in payload)) {
+    return { ok: false, error: 'chat.event requires data' };
   }
   return { ok: true, value: { requestId: payload.requestId, event: payload.event as ChatEventKind, data: payload.data } };
 }
