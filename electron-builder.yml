@@ -1,0 +1,16 @@
+appId: com.agent.desktop
+productName: AgentDesktop
+directories:
+  output: release
+files:
+  - dist/**
+  - dist-electron/**
+electronDownload:
+  mirror: https://npmmirror.com/mirrors/electron/
+win:
+  target:
+    - nsis
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
